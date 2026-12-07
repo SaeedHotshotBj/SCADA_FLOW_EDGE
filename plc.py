@@ -1,11 +1,77 @@
+import inspect
 import time
 import requests
 from datetime import datetime
 
-from pymodbus.client.sync import ModbusTcpClient
+try:
+    from pymodbus.client import ModbusTcpClient
+except ImportError:
+    # PyModbus 2.x kept the synchronous TCP client in this submodule.
+    from pymodbus.client.sync import ModbusTcpClient
 
 import config
 import edge_data
+
+
+# ============================================================
+# PYMODBUS API COMPATIBILITY
+# PyModbus 2.x uses unit=, 3.0-3.9 uses slave=, and 3.10+
+# uses device_id=. Prefer the live method signature, then fall
+# back to the installed package version when it only exposes
+# **kwargs (as older releases do).
+# ============================================================
+
+def _modbus_unit_keyword(method):
+    try:
+        parameters = inspect.signature(method).parameters
+    except (TypeError, ValueError):
+        parameters = {}
+
+    for keyword in ("device_id", "slave", "unit"):
+        if keyword in parameters:
+            return keyword
+
+    try:
+        import pymodbus
+
+        version_parts = str(getattr(pymodbus, "__version__", "")).split(".")
+        major = int(version_parts[0])
+        minor_text = "".join(
+            character
+            for character in version_parts[1]
+            if character.isdigit()
+        )
+        minor = int(minor_text or 0)
+    except (ImportError, IndexError, TypeError, ValueError):
+        # requirements.txt targets PyModbus 3.10+, so this is the
+        # safest default when version metadata is unavailable.
+        return "device_id"
+
+    if major > 3 or (major == 3 and minor >= 10):
+        return "device_id"
+    if major >= 3:
+        return "slave"
+    return "unit"
+
+
+def read_holding_registers(client, address, count, slave):
+    method = client.read_holding_registers
+    keyword = _modbus_unit_keyword(method)
+    return method(
+        address=int(address),
+        count=int(count),
+        **{keyword: int(slave)}
+    )
+
+
+def write_register(client, address, value, slave):
+    method = client.write_register
+    keyword = _modbus_unit_keyword(method)
+    return method(
+        address=int(address),
+        value=int(value),
+        **{keyword: int(slave)}
+    )
 
 
 # ============================================================
@@ -508,30 +574,17 @@ def get_client(plc_config):
 
 def read_register(client, address, slave):
     try:
-        result = client.read_holding_registers(
-            address=int(address),
-            count=1,
-            unit=int(slave)
+        result = read_holding_registers(
+            client,
+            address,
+            1,
+            slave
         )
 
         if result.isError() or not getattr(result, "registers", None):
             return None
 
         return result.registers[0]
-
-    except TypeError:
-        try:
-            result = client.read_holding_registers(
-                address=int(address),
-                count=1,
-                slave=int(slave)
-            )
-            if result.isError() or not getattr(result, "registers", None):
-                return None
-            return result.registers[0]
-        except Exception as e:
-            print("PLC READ ERROR:", e)
-            return None
 
     except Exception as e:
         print("PLC READ ERROR:", e)

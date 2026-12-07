@@ -9,18 +9,12 @@ TRIGGER_SIGNAL_PREFIX = "__TRIGGER_REGISTER_"
 
 def _read_register_block(client, start_register, count, slave):
     """Read a contiguous Flow-defined register range in one Modbus request."""
-    try:
-        result = client.read_holding_registers(
-            address=int(start_register),
-            count=int(count),
-            unit=int(slave),
-        )
-    except TypeError:
-        result = client.read_holding_registers(
-            address=int(start_register),
-            count=int(count),
-            slave=int(slave),
-        )
+    result = _plc.read_holding_registers(
+        client,
+        start_register,
+        count,
+        slave,
+    )
 
     if result.isError() or not getattr(result, "registers", None):
         return None
