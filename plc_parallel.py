@@ -1,3 +1,4 @@
+import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime
 
@@ -285,5 +286,67 @@ def _read_one_plc(plc_config, plc_mappings, now):
             "INTERVAL:", mapping["interval"]
         )
 
+
+    return data
+
+
+# ============================================================
+# PUBLIC SCAN ENTRY POINT
+# app.py imports read_all from this module. Keep PLC scans
+# parallel across PLCs while preserving each PLC's tag order.
+# ============================================================
+
+def read_all():
+    plc_configs, mappings = _plc.get_runtime_configuration()
+
+    if not plc_configs or not mappings:
+        return []
+
+    _plc.update_scheduler(mappings)
+    now = time.time()
+
+    mappings_by_plc = {}
+    for mapping in mappings:
+        mappings_by_plc.setdefault(mapping["plc_id"], []).append(mapping)
+
+    scan_jobs = [
+        (plc_config, mappings_by_plc.get(plc_config["plc_id"], []))
+        for plc_config in plc_configs
+    ]
+    scan_jobs = [
+        (plc_config, plc_mappings)
+        for plc_config, plc_mappings in scan_jobs
+        if plc_mappings
+    ]
+
+    if not scan_jobs:
+        return []
+
+    results_by_index = {}
+    max_workers = min(len(scan_jobs), 32)
+
+    with ThreadPoolExecutor(max_workers=max_workers) as executor:
+        futures = {
+            executor.submit(
+                _read_one_plc,
+                plc_config,
+                plc_mappings,
+                now,
+            ): index
+            for index, (plc_config, plc_mappings) in enumerate(scan_jobs)
+        }
+
+        for future in as_completed(futures):
+            index = futures[future]
+            plc_id = scan_jobs[index][0]["plc_id"]
+            try:
+                results_by_index[index] = future.result()
+            except Exception as exc:
+                print("PLC PARALLEL READ ERROR:", "PLC_ID:", plc_id, exc)
+                results_by_index[index] = []
+
+    data = []
+    for index in range(len(scan_jobs)):
+        data.extend(results_by_index.get(index, []))
 
     return data
