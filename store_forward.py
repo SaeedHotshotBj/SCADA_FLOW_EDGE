@@ -318,7 +318,14 @@ def pending_count():
             conn.close()
 
 
-def rows_to_payload(rows):
+def rows_to_payload(rows, storage_lookup=None):
+    """Build the server payload without losing TIME period boundaries.
+
+    Older local queues may have a NULL StorageType. When the current Flow
+    configuration provides an unambiguous mapping for that PLC/tag, use it
+    for this outbound attempt without rewriting the queued row.
+    """
+    storage_lookup = storage_lookup or {}
     payload = []
 
     for row in rows:
@@ -339,12 +346,30 @@ def rows_to_payload(rows):
             "SampleCount": row.get("SampleCount"),
         }
 
-        # Older local queues may contain NULL/blank StorageType values.
-        # Omitting that key lets the server infer TIME/TRIGGER from the
-        # current company Flow instead of sending the literal JSON null.
         storage_type = row.get("StorageType")
-        if storage_type is not None and str(storage_type).strip():
+        if storage_type is None or not str(storage_type).strip():
+            tag_key = str(row.get("TagName") or "").strip().lower()
+            try:
+                plc_id = int(row.get("PLC_ID"))
+            except (TypeError, ValueError):
+                plc_id = None
+
+            if tag_key.startswith("__trigger_register_"):
+                storage_type = "TRIGGER"
+            elif plc_id is not None:
+                storage_type = storage_lookup.get((plc_id, tag_key))
+
+        storage_type = str(storage_type or "").strip().upper()
+        if storage_type == "TRIGGER_SIGNAL":
+            storage_type = "TRIGGER"
+
+        if storage_type:
             item["StorageType"] = storage_type
+
+        # The Edge queue stores the aggregate start in Timestamp. The server
+        # API requires the explicit PeriodStart field for TIME aggregates.
+        if storage_type == "TIME" and row.get("Timestamp") not in (None, ""):
+            item["PeriodStart"] = row["Timestamp"]
 
         payload.append(item)
 
