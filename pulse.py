@@ -8,18 +8,12 @@ _last_flow_signature = None
 
 
 def _write_register(client, address, value, slave):
-    try:
-        result = client.write_register(
-            address=int(address),
-            value=int(value),
-            unit=int(slave),
-        )
-    except TypeError:
-        result = client.write_register(
-            int(address),
-            int(value),
-            slave=int(slave),
-        )
+    result = plc.write_register(
+        client,
+        address,
+        value,
+        slave,
+    )
 
     if result is None or result.isError():
         raise RuntimeError("PLC rejected the Modbus write")
