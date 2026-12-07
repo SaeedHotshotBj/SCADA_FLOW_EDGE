@@ -49,12 +49,45 @@ def _send_live_batch(items):
         return False
 
 
+def _storage_lookup_for_rows(rows):
+    """Infer legacy NULL storage types from the active Flow config when possible."""
+    missing = any(
+        row.get("StorageType") is None or not str(row.get("StorageType")).strip()
+        for row in rows
+    )
+    if not missing:
+        return {}
+
+    try:
+        from plc import get_runtime_configuration
+
+        _, mappings = get_runtime_configuration()
+    except Exception as exc:
+        print("STORE & FORWARD STORAGE TYPE INFERENCE ERROR:", exc)
+        return {}
+
+    lookup = {}
+    for mapping in mappings:
+        try:
+            plc_id = int(mapping["plc_id"])
+            tag = str(mapping["name"]).strip().lower()
+            storage = str(mapping.get("storage") or "").strip().upper()
+        except (KeyError, TypeError, ValueError):
+            continue
+
+        if tag and storage in {"TIME", "TRIGGER"}:
+            lookup[(plc_id, tag)] = storage
+
+    return lookup
+
+
 def _send_batch(rows):
     if not rows:
         return True
 
     url = config.SERVER_URL.rstrip("/") + "/api/store_forward"
-    payload = {"items": rows_to_payload(rows)}
+    storage_lookup = _storage_lookup_for_rows(rows)
+    payload = {"items": rows_to_payload(rows, storage_lookup=storage_lookup)}
 
     try:
         response = requests.post(
@@ -216,7 +249,7 @@ def send_all(data):
                 "TagName": tag,
                 "Value": item.get("Value"),
                 "Timestamp": item.get("Timestamp"),
-                "StorageType": storage,
+                "StorageType": "TRIGGER" if storage == "TRIGGER_SIGNAL" else storage,
                 "CommunicationTimeout": item.get("CommunicationTimeout"),
             })
 
