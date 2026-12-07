@@ -319,14 +319,15 @@ def pending_count():
 
 
 def rows_to_payload(rows):
-    return [
-        {
+    payload = []
+
+    for row in rows:
+        item = {
             "EventID": row["EventID"],
             "PLC_ID": row["PLC_ID"],
             "TagName": row["TagName"],
             "Value": row["Value"],
             "Timestamp": row["Timestamp"],
-            "StorageType": row.get("StorageType"),
             "HistoryResolution": row.get("HistoryResolution"),
             "PeriodEnd": row.get("PeriodEnd"),
             "FirstValue": row.get("FirstValue"),
@@ -337,8 +338,17 @@ def rows_to_payload(rows):
             "DurationSeconds": row.get("DurationSeconds"),
             "SampleCount": row.get("SampleCount"),
         }
-        for row in rows
-    ]
+
+        # Older local queues may contain NULL/blank StorageType values.
+        # Omitting that key lets the server infer TIME/TRIGGER from the
+        # current company Flow instead of sending the literal JSON null.
+        storage_type = row.get("StorageType")
+        if storage_type is not None and str(storage_type).strip():
+            item["StorageType"] = storage_type
+
+        payload.append(item)
+
+    return payload
 
 __all__ = [
     "init_queue",
