@@ -17,6 +17,7 @@ on:
       - "tests/store_forward_payload_test.py"
       - "tests/store_forward_quarantine_test.py"
       - "tests/store_forward_signal_test.py"
+      - "tests/store_forward_flush_limit_test.py"
       - "tests/runtime_import_smoke_test.py"
       - "tests/database_concurrency_test.py"
       - "tests/live_preserved_on_db_error_test.py"
