@@ -6,7 +6,7 @@
 SERVER_URL = "https://scada.khze.org"
 
 # EDGE DEVICE ID
-PLC_ID = 1
+PLC_ID = 8
 
 # How often Edge checks the per-tag scheduler
 # This is NOT the tag interval.

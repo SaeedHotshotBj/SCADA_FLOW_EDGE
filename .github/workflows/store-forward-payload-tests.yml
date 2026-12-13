@@ -4,6 +4,9 @@ on:
   push:
     paths:
       - "app.py"
+      - "config.py"
+      - "db_lock.py"
+      - "edge_data.py"
       - "plc.py"
       - "plc_parallel.py"
       - "pulse.py"
@@ -13,10 +16,15 @@ on:
       - "store_forward.py"
       - "tests/store_forward_payload_test.py"
       - "tests/runtime_import_smoke_test.py"
+      - "tests/database_concurrency_test.py"
+      - "tests/live_preserved_on_db_error_test.py"
       - ".github/workflows/store-forward-payload-tests.yml"
   pull_request:
     paths:
       - "app.py"
+      - "config.py"
+      - "db_lock.py"
+      - "edge_data.py"
       - "plc.py"
       - "plc_parallel.py"
       - "pulse.py"
@@ -26,6 +34,8 @@ on:
       - "store_forward.py"
       - "tests/store_forward_payload_test.py"
       - "tests/runtime_import_smoke_test.py"
+      - "tests/database_concurrency_test.py"
+      - "tests/live_preserved_on_db_error_test.py"
       - ".github/workflows/store-forward-payload-tests.yml"
 
 jobs:
@@ -46,3 +56,7 @@ jobs:
         run: python tests/store_forward_payload_test.py
       - name: Verify runtime imports
         run: python tests/runtime_import_smoke_test.py
+      - name: Verify concurrent SQLite access
+        run: python tests/database_concurrency_test.py
+      - name: Verify LIVE data survives historian database errors
+        run: python tests/live_preserved_on_db_error_test.py

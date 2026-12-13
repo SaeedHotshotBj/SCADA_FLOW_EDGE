@@ -3,13 +3,14 @@
 import json
 import os
 import sqlite3
-import threading
 import uuid
 
 import config
+from db_lock import DB_LOCK
 
 
-_LOCK = threading.Lock()
+_LOCK = DB_LOCK
+_INITIALIZED = False
 
 
 def _db_path():
@@ -34,15 +35,22 @@ def _connect():
         check_same_thread=False,
     )
     conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA journal_mode=WAL")
+    conn.execute("PRAGMA busy_timeout=30000")
     conn.execute("PRAGMA synchronous=FULL")
     return conn
 
 
 def init_queue():
+    global _INITIALIZED
+
     with _LOCK:
+        if _INITIALIZED:
+            return
+
         conn = _connect()
         try:
+            # WAL mode is configured once, not on every short-lived connection.
+            conn.execute("PRAGMA journal_mode=WAL")
             conn.execute(
                 """
                 CREATE TABLE IF NOT EXISTS StoreForwardQueue (
@@ -97,6 +105,7 @@ def init_queue():
                 """
             )
             conn.commit()
+            _INITIALIZED = True
         finally:
             conn.close()
 
