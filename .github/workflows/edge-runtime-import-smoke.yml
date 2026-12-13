@@ -1,0 +1,40 @@
+name: Edge Runtime Import Smoke Test
+
+on:
+  push:
+    paths:
+      - "app.py"
+      - "plc.py"
+      - "plc_parallel.py"
+      - "pulse.py"
+      - "write_commands.py"
+      - "requirements.txt"
+      - "tests/runtime_import_smoke_test.py"
+      - ".github/workflows/edge-runtime-import-smoke.yml"
+  pull_request:
+    paths:
+      - "app.py"
+      - "plc.py"
+      - "plc_parallel.py"
+      - "pulse.py"
+      - "write_commands.py"
+      - "requirements.txt"
+      - "tests/runtime_import_smoke_test.py"
+      - ".github/workflows/edge-runtime-import-smoke.yml"
+
+jobs:
+  runtime-imports:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install Edge dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+      - name: Verify runtime imports
+        run: python tests/runtime_import_smoke_test.py
