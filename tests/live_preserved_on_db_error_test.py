@@ -45,8 +45,11 @@ def main():
         patch.object(plc_parallel._plc, "tag_is_due", return_value=True),
         patch.object(plc_parallel._plc, "schedule_next"),
         patch.object(plc_parallel._plc, "read_register", side_effect=[25, 30]),
-        patch.object(plc_parallel._plc, "edge_data.record_time_sample",
-                     side_effect=sqlite3.OperationalError("database is locked")),
+        patch.object(
+            plc_parallel._plc.edge_data,
+            "record_time_sample",
+            side_effect=sqlite3.OperationalError("database is locked"),
+        ),
     ):
         result = plc_parallel._read_one_plc(plc_config, mappings, now=1.0)
 
