@@ -21,6 +21,10 @@ on:
   pull_request:
     paths:
       - "app.py"
+      - "config.py"
+      - "db_lock.py"
+      - "edge_data.py"
+      - "tests/database_concurrency_test.py"
       - "plc.py"
       - "plc_parallel.py"
       - "pulse.py"
