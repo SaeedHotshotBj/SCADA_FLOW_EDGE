@@ -17,6 +17,10 @@ from edge_data import mark_aggregates_queued
 
 
 BATCH_SIZE = max(1, int(getattr(config, "STORE_FORWARD_BATCH_SIZE", 100)))
+MAX_BATCHES_PER_FLUSH = max(
+    1,
+    int(getattr(config, "STORE_FORWARD_MAX_BATCHES_PER_FLUSH", 1)),
+)
 SEND_TIMEOUT = float(getattr(config, "STORE_FORWARD_SEND_TIMEOUT", 10.0))
 TIME_RESOLUTION_RANK = {"minute": 0, "hour": 1, "day": 2}
 
@@ -139,10 +143,30 @@ def _send_batch(rows):
             for item in errors
             if isinstance(item, dict) and item.get("EventID")
         ]
-        quarantined = quarantine_rejected(errors)
-        if error_ids and quarantined < len(set(error_ids)):
-            # Keep any unidentifiable/unquarantined rejected records retryable.
-            increment_retries(error_ids)
+        rejection_records = list(errors)
+        if errors and any(
+            not isinstance(item, dict) or not item.get("EventID")
+            for item in errors
+        ):
+            acknowledged_ids = {str(event_id) for event_id in acks}
+            identified_ids = set(error_ids)
+            rejection_records.extend(
+                {
+                    "EventID": str(row["EventID"]),
+                    "Error": "Server returned an item error without identifying its EventID",
+                }
+                for row in rows
+                if str(row.get("EventID")) not in acknowledged_ids
+                and str(row.get("EventID")) not in identified_ids
+            )
+        quarantined = quarantine_rejected(rejection_records)
+        rejected_ids = [
+            str(item.get("EventID"))
+            for item in rejection_records
+            if isinstance(item, dict) and item.get("EventID")
+        ]
+        if rejected_ids and quarantined < len(set(rejected_ids)):
+            increment_retries(rejected_ids)
         if errors:
             print("STORE & FORWARD ITEM ERRORS:", errors)
             print(
@@ -169,13 +193,16 @@ def _send_batch(rows):
 
 
 def flush_queue():
-    """Send oldest queued records first; delete only after server ACK."""
-    while True:
+    """Send a bounded number of oldest queue batches per PLC scan."""
+    for _ in range(MAX_BATCHES_PER_FLUSH):
         rows = get_batch(BATCH_SIZE)
         if not rows:
             return True
         if not _send_batch(rows):
             return False
+    # Leave the remaining backlog for the next PLC scan so a large offline
+    # queue cannot starve acquisition, writes, or trigger processing.
+    return True
 
 
 def _normalize_items(data):
