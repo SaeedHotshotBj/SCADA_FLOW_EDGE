@@ -40,14 +40,35 @@ def main():
     )[0]
     assert legacy_time_payload["StorageType"] == "TIME"
     assert legacy_time_payload["PeriodStart"] == "2026-12-07 09:00:00"
+    assert legacy_time_payload["HistoryResolution"] == "minute"
 
-    trigger_payload = rows_to_payload([_row("MotorTrigger", "TRIGGER_SIGNAL")])[0]
+    inferred_legacy_time_payload = rows_to_payload(
+        [_row("Temperature", None, period_end=None)],
+        storage_lookup={(8, "temperature"): "TIME"},
+        resolution_lookup={(8, "temperature"): "minute"},
+    )[0]
+    assert inferred_legacy_time_payload["StorageType"] == "TIME"
+    assert inferred_legacy_time_payload["HistoryResolution"] == "minute"
+    assert inferred_legacy_time_payload["PeriodStart"] == "2026-12-07 09:00:00"
+    assert inferred_legacy_time_payload["PeriodEnd"] == "2026-12-07 09:01:00"
+
+    hour_row = _row("Temperature", "TIME", period_end=None)
+    hour_row["HistoryResolution"] = None
+    inferred_hour_payload = rows_to_payload(
+        [hour_row],
+        resolution_lookup={(8, "temperature"): "hour"},
+    )[0]
+    assert inferred_hour_payload["PeriodEnd"] == "2026-12-07 10:00:00"
+
+    trigger_payload = rows_to_payload([_row("MotorTrigger", "TRIGGER")])[0]
     assert trigger_payload["StorageType"] == "TRIGGER"
 
+    # The server uses this exact marker to run report/trigger enrichment
+    # immediately after ingesting the ordered trigger snapshot.
     synthetic_trigger_payload = rows_to_payload(
-        [_row("__TRIGGER_REGISTER_100")]
+        [_row("__TRIGGER_REGISTER_100", "TRIGGER")]
     )[0]
-    assert synthetic_trigger_payload["StorageType"] == "TRIGGER"
+    assert synthetic_trigger_payload["StorageType"] == "TRIGGER_SIGNAL"
 
     # Unknown legacy records are preserved in the queue and are not assigned
     # a guessed storage type.
