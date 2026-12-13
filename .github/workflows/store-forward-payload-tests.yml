@@ -1,21 +1,35 @@
-name: Store Forward Payload Tests
+name: Edge Regression Tests
 
 on:
   push:
     paths:
+      - "app.py"
+      - "plc.py"
+      - "plc_parallel.py"
+      - "pulse.py"
+      - "write_commands.py"
+      - "requirements.txt"
       - "sender.py"
       - "store_forward.py"
       - "tests/store_forward_payload_test.py"
+      - "tests/runtime_import_smoke_test.py"
       - ".github/workflows/store-forward-payload-tests.yml"
   pull_request:
     paths:
+      - "app.py"
+      - "plc.py"
+      - "plc_parallel.py"
+      - "pulse.py"
+      - "write_commands.py"
+      - "requirements.txt"
       - "sender.py"
       - "store_forward.py"
       - "tests/store_forward_payload_test.py"
+      - "tests/runtime_import_smoke_test.py"
       - ".github/workflows/store-forward-payload-tests.yml"
 
 jobs:
-  store-forward-payload:
+  edge-regression:
     runs-on: ubuntu-latest
     steps:
       - name: Check out source
@@ -23,6 +37,12 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
-          python-version: "3.12"
+          python-version: "3.13"
+      - name: Install Edge dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
       - name: Verify Store & Forward payload
         run: python tests/store_forward_payload_test.py
+      - name: Verify runtime imports
+        run: python tests/runtime_import_smoke_test.py
