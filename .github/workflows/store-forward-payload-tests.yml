@@ -7,7 +7,6 @@ on:
       - "config.py"
       - "db_lock.py"
       - "edge_data.py"
-      - "tests/database_concurrency_test.py"
       - "plc.py"
       - "plc_parallel.py"
       - "pulse.py"
@@ -17,6 +16,8 @@ on:
       - "store_forward.py"
       - "tests/store_forward_payload_test.py"
       - "tests/runtime_import_smoke_test.py"
+      - "tests/database_concurrency_test.py"
+      - "tests/live_preserved_on_db_error_test.py"
       - ".github/workflows/store-forward-payload-tests.yml"
   pull_request:
     paths:
@@ -24,7 +25,6 @@ on:
       - "config.py"
       - "db_lock.py"
       - "edge_data.py"
-      - "tests/database_concurrency_test.py"
       - "plc.py"
       - "plc_parallel.py"
       - "pulse.py"
@@ -34,6 +34,8 @@ on:
       - "store_forward.py"
       - "tests/store_forward_payload_test.py"
       - "tests/runtime_import_smoke_test.py"
+      - "tests/database_concurrency_test.py"
+      - "tests/live_preserved_on_db_error_test.py"
       - ".github/workflows/store-forward-payload-tests.yml"
 
 jobs:
