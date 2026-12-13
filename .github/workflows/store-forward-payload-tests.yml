@@ -18,6 +18,7 @@ on:
       - "tests/runtime_import_smoke_test.py"
       - "tests/database_concurrency_test.py"
       - "tests/live_preserved_on_db_error_test.py"
+      - "tests/pulse_runtime_test.py"
       - ".github/workflows/store-forward-payload-tests.yml"
   pull_request:
     paths:
@@ -36,6 +37,7 @@ on:
       - "tests/runtime_import_smoke_test.py"
       - "tests/database_concurrency_test.py"
       - "tests/live_preserved_on_db_error_test.py"
+      - "tests/pulse_runtime_test.py"
       - ".github/workflows/store-forward-payload-tests.yml"
 
 jobs:
@@ -60,3 +62,5 @@ jobs:
         run: python tests/database_concurrency_test.py
       - name: Verify LIVE data survives historian database errors
         run: python tests/live_preserved_on_db_error_test.py
+      - name: Verify Pulse timing and fail-safe OFF behavior
+        run: python tests/pulse_runtime_test.py
