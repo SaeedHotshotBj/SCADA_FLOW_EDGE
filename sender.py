@@ -9,6 +9,8 @@ from store_forward import (
     increment_retries,
     init_queue,
     pending_count,
+    quarantine_rejected,
+    quarantined_count,
     rows_to_payload,
 )
 from edge_data import mark_aggregates_queued
@@ -49,24 +51,29 @@ def _send_live_batch(items):
         return False
 
 
-def _storage_lookup_for_rows(rows):
-    """Infer legacy NULL storage types from the active Flow config when possible."""
-    missing = any(
+def _flow_lookups_for_rows(rows):
+    """Infer legacy storage and TIME resolution from the active Flow config."""
+    needs_lookup = any(
         row.get("StorageType") is None or not str(row.get("StorageType")).strip()
+        or (
+            str(row.get("StorageType") or "").strip().upper() == "TIME"
+            and not str(row.get("HistoryResolution") or "").strip()
+        )
         for row in rows
     )
-    if not missing:
-        return {}
+    if not needs_lookup:
+        return {}, {}
 
     try:
         from plc import get_runtime_configuration
 
         _, mappings = get_runtime_configuration()
     except Exception as exc:
-        print("STORE & FORWARD STORAGE TYPE INFERENCE ERROR:", exc)
-        return {}
+        print("STORE & FORWARD FLOW METADATA INFERENCE ERROR:", exc)
+        return {}, {}
 
-    lookup = {}
+    storage_lookup = {}
+    resolution_lookup = {}
     for mapping in mappings:
         try:
             plc_id = int(mapping["plc_id"])
@@ -75,10 +82,16 @@ def _storage_lookup_for_rows(rows):
         except (KeyError, TypeError, ValueError):
             continue
 
-        if tag and storage in {"TIME", "TRIGGER"}:
-            lookup[(plc_id, tag)] = storage
+        if not tag:
+            continue
+        if storage in {"TIME", "TRIGGER"}:
+            storage_lookup[(plc_id, tag)] = storage
+        if storage == "TIME":
+            resolution = str(mapping.get("history_resolution") or "").strip().lower()
+            if resolution:
+                resolution_lookup[(plc_id, tag)] = resolution
 
-    return lookup
+    return storage_lookup, resolution_lookup
 
 
 def _send_batch(rows):
@@ -86,8 +99,14 @@ def _send_batch(rows):
         return True
 
     url = config.SERVER_URL.rstrip("/") + "/api/store_forward"
-    storage_lookup = _storage_lookup_for_rows(rows)
-    payload = {"items": rows_to_payload(rows, storage_lookup=storage_lookup)}
+    storage_lookup, resolution_lookup = _flow_lookups_for_rows(rows)
+    payload = {
+        "items": rows_to_payload(
+            rows,
+            storage_lookup=storage_lookup,
+            resolution_lookup=resolution_lookup,
+        )
+    }
 
     try:
         response = requests.post(
@@ -116,22 +135,31 @@ def _send_batch(rows):
         delete_acked(acks)
 
         error_ids = [
-            item.get("EventID")
+            str(item.get("EventID"))
             for item in errors
             if isinstance(item, dict) and item.get("EventID")
         ]
-        if error_ids:
+        quarantined = quarantine_rejected(errors)
+        if error_ids and quarantined < len(set(error_ids)):
+            # Keep any unidentifiable/unquarantined rejected records retryable.
             increment_retries(error_ids)
+        if errors:
             print("STORE & FORWARD ITEM ERRORS:", errors)
+            print(
+                "STORE & FORWARD QUARANTINED:", quarantined,
+                "RETAINED:", quarantined_count(),
+            )
 
         print(
             "STORE & FORWARD ACK:", len(acks),
             "ERRORS:", len(errors),
             "PENDING:", pending_count(),
+            "QUARANTINED:", quarantined_count(),
         )
 
-        # Stop flushing when the server explicitly rejected items. They remain
-        # queued for a later retry instead of spinning on HTTP 200 + errors.
+        # Rejected items are retained in the local queue but excluded from
+        # future FIFO batches, so an invalid legacy row cannot block newer
+        # TRIGGER/TIME events and reports indefinitely.
         return not errors
 
     except Exception as exc:
@@ -249,7 +277,7 @@ def send_all(data):
                 "TagName": tag,
                 "Value": item.get("Value"),
                 "Timestamp": item.get("Timestamp"),
-                "StorageType": "TRIGGER" if storage == "TRIGGER_SIGNAL" else storage,
+                "StorageType": storage,
                 "CommunicationTimeout": item.get("CommunicationTimeout"),
             })
 
