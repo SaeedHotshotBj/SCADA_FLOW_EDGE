@@ -111,6 +111,13 @@ def init_queue():
                 ON StoreForwardQueue (ID)
                 """
             )
+
+            conn.execute(
+                """
+                CREATE INDEX IF NOT EXISTS idx_store_forward_queue_pending
+                ON StoreForwardQueue (Quarantined, ID)
+                """
+            )
             conn.commit()
             _INITIALIZED = True
         finally:
