@@ -52,8 +52,10 @@ def main():
     assert inferred_legacy_time_payload["PeriodStart"] == "2026-12-07 09:00:00"
     assert inferred_legacy_time_payload["PeriodEnd"] == "2026-12-07 09:01:00"
 
+    hour_row = _row("Temperature", "TIME", period_end=None)
+    hour_row["HistoryResolution"] = None
     inferred_hour_payload = rows_to_payload(
-        [_row("Temperature", "TIME", period_end=None)],
+        [hour_row],
         resolution_lookup={(8, "temperature"): "hour"},
     )[0]
     assert inferred_hour_payload["PeriodEnd"] == "2026-12-07 10:00:00"
