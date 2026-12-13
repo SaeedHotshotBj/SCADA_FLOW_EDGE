@@ -83,7 +83,7 @@ def _extract_pulses(flow):
             print("PULSE CONFIG ERROR: pulse ON value must be between 0 and 65535", node_id)
             continue
         if interval_ms <= pulse_width_ms:
-            print("PULSE CONFIG ERROR: Interval must be greater than Pulse Width", "NODE:", node_id)
+            print("PULSE CONFIG ERROR: Interval must be greater than Pulse Width", "NODE:", node_id, "PULSE_WIDTH_MS:", pulse_width_ms, "INTERVAL_MS:", interval_ms)
             continue
 
         pulses.append({
@@ -99,15 +99,15 @@ def _extract_pulses(flow):
     global _last_flow_signature
     signature = tuple(
         (
-            pulse_node_ids[i],
-            pulses[i]["plc_id"],
-            pulses[i]["register"],
-            pulses[i]["bandwidth"],
-            pulses[i]["pulse_width"],
-            pulses[i]["interval"],
-            pulses[i]["enabled"],
+            pulse["node_id"],
+            pulse["plc_id"],
+            pulse["register"],
+            pulse["bandwidth"],
+            pulse["pulse_width"],
+            pulse["interval"],
+            pulse["enabled"],
         )
-        for i in range(min(len(pulse_node_ids), len(pulses)))
+        for pulse in pulses
     )
     if signature != _last_flow_signature:
         _last_flow_signature = signature
@@ -132,20 +132,31 @@ def _state_signature(pulse):
 
 
 def _force_off(state, plc_configs):
+    """Turn an active output off; keep its state when the write cannot be confirmed."""
     if not state.get("is_on"):
-        return
-    plc_config = plc_configs.get(int(state["plc_id"]))
+        return True
+
+    # Keep the last known PLC connection details with the state. If the Flow
+    # node or PLCReader is removed/edited while the output is ON, Edge must
+    # still be able to attempt the OFF write using the original target.
+    plc_config = state.get("plc_config") or plc_configs.get(int(state["plc_id"]))
     if plc_config is None:
-        return
+        print("PULSE FORCE OFF ERROR:", "NODE:", state["node_id"], "PLC configuration unavailable")
+        return False
+
     client = plc.get_client(plc_config)
     if client is None:
-        return
+        print("PULSE FORCE OFF ERROR:", "NODE:", state["node_id"], "PLC connection unavailable")
+        return False
+
     try:
         _write_register(client, state["register"], 0, plc_config["slave"])
         state["is_on"] = False
         print("PULSE FORCED OFF:", "NODE:", state["node_id"], "PLC_ID:", state["plc_id"], "REGISTER:", state["register"])
+        return True
     except Exception as exc:
         print("PULSE FORCE OFF ERROR:", "NODE:", state["node_id"], exc)
+        return False
 
 
 def process_pulses():
@@ -163,31 +174,35 @@ def process_pulses():
         if node_id in active_ids:
             continue
         state = _states[node_id]
-        _force_off(state, plc_configs)
-        _states.pop(node_id, None)
+        if _force_off(state, plc_configs):
+            _states.pop(node_id, None)
 
     for pulse in pulses:
         node_id = pulse["node_id"]
         plc_config = plc_configs.get(pulse["plc_id"])
         state = _states.get(node_id)
         if not pulse["enabled"]:
-            if state is not None:
-                _force_off(state, plc_configs)
+            if state is not None and _force_off(state, plc_configs):
                 _states.pop(node_id, None)
             continue
 
         if plc_config is None:
             print("PULSE PLC NOT FOUND:", "NODE:", node_id, "PLC_ID:", pulse["plc_id"])
+            if state is not None and _force_off(state, plc_configs):
+                _states.pop(node_id, None)
             continue
 
         signature = _state_signature(pulse)
         if state is None or state.get("signature") != signature:
-            if state is not None:
-                _force_off(state, plc_configs)
+            if state is not None and not _force_off(state, plc_configs):
+                # Do not discard the old target while it may still be ON.
+                # Retry the OFF write on the next scheduler pass.
+                continue
             state = {
                 "node_id": node_id,
                 "plc_id": pulse["plc_id"],
                 "register": pulse["register"],
+                "plc_config": dict(plc_config),
                 "is_on": False,
                 "off_at": 0.0,
                 "next_start": now,
