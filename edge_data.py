@@ -3,12 +3,13 @@
 from datetime import datetime, timedelta
 import os
 import sqlite3
-import threading
 
 import config
+from db_lock import DB_LOCK
 
 
-_LOCK = threading.RLock()
+_LOCK = DB_LOCK
+_INITIALIZED = False
 _RESOLUTIONS = ("minute", "hour", "day")
 
 
@@ -26,16 +27,22 @@ def _connect():
         os.makedirs(directory, exist_ok=True)
     conn = sqlite3.connect(path, timeout=30, check_same_thread=False)
     conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA journal_mode=WAL")
-    conn.execute("PRAGMA synchronous=FULL")
     conn.execute("PRAGMA busy_timeout=30000")
+    conn.execute("PRAGMA synchronous=FULL")
     return conn
 
 
 def init_edge_data():
+    global _INITIALIZED
+
     with _LOCK:
+        if _INITIALIZED:
+            return
+
         conn = _connect()
         try:
+            # WAL mode is configured once, not on every short-lived connection.
+            conn.execute("PRAGMA journal_mode=WAL")
             conn.execute(
                 """
                 CREATE TABLE IF NOT EXISTS PLC_Data (
@@ -76,6 +83,7 @@ def init_edge_data():
                     f"CREATE INDEX IF NOT EXISTS idx_{table.lower()}_tag_time ON {table}(PLC_ID, TagName, PeriodStart)"
                 )
             conn.commit()
+            _INITIALIZED = True
         finally:
             conn.close()
 
