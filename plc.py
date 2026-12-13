@@ -5,9 +5,20 @@ from datetime import datetime
 
 try:
     from pymodbus.client import ModbusTcpClient
-except ImportError:
-    # PyModbus 2.x kept the synchronous TCP client in this submodule.
-    from pymodbus.client.sync import ModbusTcpClient
+except ImportError as exc:
+    try:
+        from importlib.metadata import version
+
+        installed_version = version("pymodbus")
+    except Exception:
+        installed_version = "not installed"
+
+    raise ImportError(
+        "SCADA_FLOW_EDGE requires PyModbus >=3.10,<4 "
+        f"(detected: {installed_version}). "
+        "Install/update dependencies with: "
+        "py -m pip install --upgrade -r requirements.txt"
+    ) from exc
 
 import config
 import edge_data
