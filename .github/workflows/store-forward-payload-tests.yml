@@ -4,6 +4,10 @@ on:
   push:
     paths:
       - "app.py"
+      - "config.py"
+      - "db_lock.py"
+      - "edge_data.py"
+      - "tests/database_concurrency_test.py"
       - "plc.py"
       - "plc_parallel.py"
       - "pulse.py"
@@ -46,3 +50,5 @@ jobs:
         run: python tests/store_forward_payload_test.py
       - name: Verify runtime imports
         run: python tests/runtime_import_smoke_test.py
+      - name: Verify concurrent SQLite access
+        run: python tests/database_concurrency_test.py
