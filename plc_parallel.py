@@ -257,13 +257,25 @@ def _read_one_plc(plc_config, plc_mappings, now):
             continue
 
         timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S.%f").rstrip("0").rstrip(".")
-        closed_aggregates = _plc.edge_data.record_time_sample(
-            plc_id,
-            name,
-            value,
-            timestamp,
-            mapping.get("history_resolution", "minute"),
-        )
+        try:
+            closed_aggregates = _plc.edge_data.record_time_sample(
+                plc_id,
+                name,
+                value,
+                timestamp,
+                mapping.get("history_resolution", "minute"),
+            )
+        except Exception as exc:
+            # A local historian write failure must not discard LIVE values
+            # already read successfully from this PLC in the same scan.
+            print(
+                "TIME DATABASE WRITE ERROR:",
+                "PLC_ID:", plc_id,
+                "TAG:", name,
+                exc,
+            )
+            closed_aggregates = []
+
         item = {
             "PLC_ID": plc_id,
             "TagName": name,
